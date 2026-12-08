@@ -10,7 +10,7 @@ class ReportGenerateService(BaseModuleService):
     ENTITY = "评估报告"
     OPERATION_TERM = "提交审核"
     ACTION_HOLD = None
-    LIST_FIELDS = ["报告编号", "对应桥梁", "报告类型", "评估等级", "主要结论", "编制人", "编制日期", "备注说明"]
+    LIST_FIELDS = ["报告编号", "对应桥梁", "报告类型", "评估等级", "主要结论", "编制人", "编制日期", "补偿复核编号", "备注说明"]
     REQUIRED_FIELDS = ["报告编号", "对应桥梁", "报告类型"]
     STATUS_ORDER = ["编制中", "待审核", "已发布", "已归档"]
     ACTION_RULES = {"提交审核": "待审核", "审核发布": "已发布", "归档报告": "已归档"}
@@ -19,3 +19,8 @@ class ReportGenerateService(BaseModuleService):
     def _post_action(self, entry, action):
         if action == "审核发布":
             on_report_published(entry)
+            # 报告审核入口：若报告关联了位移补偿复核，发布后在复核记录上留痕
+            review_no = entry.get("补偿复核编号")
+            if review_no:
+                from app.services.compensation_review import mark_report_published
+                mark_report_published(review_no, entry["id"])

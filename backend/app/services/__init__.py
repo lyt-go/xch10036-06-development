@@ -22,6 +22,7 @@ from app.services.expansion_joint import ExpansionJointService
 from app.services.crack_monitor import CrackMonitorService
 from app.services.ai_model_config import AiModelConfigService
 from app.services.report_generate import ReportGenerateService
+from app.services.compensation_review import CompensationReviewService
 
 SERVICES: dict[str, BaseModuleService] = {
     "bridge_register": BridgeRegisterService(),
@@ -44,6 +45,7 @@ SERVICES: dict[str, BaseModuleService] = {
     "crack_monitor": CrackMonitorService(),
     "ai_model_config": AiModelConfigService(),
     "report_generate": ReportGenerateService(),
+    "disp_comp_review": CompensationReviewService(),
 }
 
 

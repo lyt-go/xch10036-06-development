@@ -13,8 +13,13 @@ from app.seed import SEED_ROWS
 class Store:
     def __init__(self):
         self.path = Path(os.environ.get("WORKBENCH_DB", "runtime/workbench.sqlite3"))
-        self.path.parent.mkdir(parents=True, exist_ok=True)
         self.active = ContextVar("workbench_transaction", default=None)
+        self.initialize(self.path)
+
+    def initialize(self, path: str | Path) -> None:
+        """建表并写入种子数据；切换到新文件时可重复调用（测试/场景隔离）。"""
+        self.path = Path(path)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
         with closing(self.connect()) as db, db:
             db.execute(
                 "CREATE TABLE IF NOT EXISTS modules (name TEXT PRIMARY KEY, records TEXT NOT NULL)"
@@ -34,6 +39,14 @@ class Store:
                     for name, rows in SEED_ROWS.items()
                 ],
             )
+
+    def reset_database(self, path: str | Path) -> None:
+        """把仓库切换到一个全新的数据库文件并重新播种，供测试与场景重演隔离状态。"""
+        token = self.active.set(None)
+        try:
+            self.initialize(path)
+        finally:
+            self.active.reset(token)
 
     def connect(self):
         return sqlite3.connect(self.path, timeout=10)
@@ -59,6 +72,30 @@ class Store:
             "SELECT records FROM modules WHERE name=?", (module,)
         ).fetchone()
         return json.loads(row[0]) if row else []
+
+    @contextmanager
+    def mutate(self, module: str):
+        """原地修改某模块的行列表并保证回写。
+
+        若外层已有写事务：同模块直接复用其快照（外层 edit 退出时回写）；
+        跨模块则在同一连接上读改写，避免嵌套 ``BEGIN IMMEDIATE`` 锁等待。
+        无事务时自行开启该模块的 edit 事务。
+        """
+        active = self.active.get()
+        if active is not None:
+            db, current, records = active
+            if current == module:
+                yield records
+                return
+            rows = self.read(db, module)
+            yield rows
+            db.execute(
+                "UPDATE modules SET records=? WHERE name=?",
+                (json.dumps(rows, ensure_ascii=False), module),
+            )
+            return
+        with self.edit(module):
+            yield self.rows(module)
 
     def module_names(self):
         return sorted(SEED_ROWS)
@@ -170,6 +207,8 @@ class Store:
             "crack_monitor": "记录编号",
             "ai_model_config": "模型名称",
             "report_generate": "报告编号",
+            "disp_comp_review": "复核编号",
+            "temp_correction": "更正编号",
         }
         field = title_fields.get(module)
         if field:
